@@ -63,6 +63,7 @@ class CloudComposerDAGRunSensor(BaseSensorOperator):
     :param environment_id: The name of the Composer environment.
     :param composer_dag_id: The ID of executable Dag.
     :param allowed_states: Iterable of allowed states, default is ``['success']``.
+    :param failed_states: Iterable of failed or dis-allowed states, default is ``None``.
     :param execution_range: execution Dags time range. Sensor checks Dags states only for Dags which were
         started in this time range. For yesterday, use [positive!] datetime.timedelta(days=1).
         For future, use [negative!] datetime.timedelta(days=-1). For specific time, use list of
@@ -101,6 +102,7 @@ class CloudComposerDAGRunSensor(BaseSensorOperator):
         environment_id: str,
         composer_dag_id: str,
         allowed_states: Iterable[str] | None = None,
+        failed_states: Iterable[str] | None = None,
         execution_range: timedelta | list[datetime] | None = None,
         composer_dag_run_id: str | None = None,
         gcp_conn_id: str = "google_cloud_default",
@@ -123,6 +125,7 @@ class CloudComposerDAGRunSensor(BaseSensorOperator):
         self.environment_id = environment_id
         self.composer_dag_id = composer_dag_id
         self.allowed_states = list(allowed_states) if allowed_states else [TaskInstanceState.SUCCESS.value]
+        self.failed_states = list(failed_states) if failed_states else []
         self.execution_range = execution_range
         self.composer_dag_run_id = composer_dag_run_id
         self.gcp_conn_id = gcp_conn_id
@@ -164,6 +167,26 @@ class CloudComposerDAGRunSensor(BaseSensorOperator):
         if len(dag_runs) == 0:
             self.log.info("Dag runs are empty. Sensor waits for dag runs...")
             return False
+
+        if self.failed_states:
+            if self.composer_dag_run_id:
+                for dag_run in dag_runs:
+                    if dag_run["dag_run_id"] == self.composer_dag_run_id and dag_run["state"] in self.failed_states:
+                        raise AirflowException(
+                            f"Dag run {dag_run['dag_run_id']} is in failed state: {dag_run['state']}"
+                        )
+            else:
+                for dag_run in dag_runs:
+                    if (
+                        start_date.timestamp()
+                        < parser.parse(
+                            dag_run["execution_date" if self._composer_airflow_version < 3 else "logical_date"]
+                        ).timestamp()
+                        < end_date.timestamp()
+                    ) and dag_run["state"] in self.failed_states:
+                        raise AirflowException(
+                            f"Dag run {dag_run['dag_run_id']} is in failed state: {dag_run['state']}"
+                        )
 
         if self.composer_dag_run_id:
             self.log.info(
