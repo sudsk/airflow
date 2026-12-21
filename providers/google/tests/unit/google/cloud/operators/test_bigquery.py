@@ -519,6 +519,7 @@ class TestBigQueryUpdateTableSchemaOperator:
 
         mock_hook.assert_called_once_with(
             gcp_conn_id=GCP_CONN_ID,
+            use_legacy_sql=False,
             impersonation_chain=["service-account@myproject.iam.gserviceaccount.com"],
             location=TEST_DATASET_LOCATION,
         )
